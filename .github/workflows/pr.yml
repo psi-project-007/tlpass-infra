@@ -1,0 +1,62 @@
+name: Pull request
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: go vet ./... && go test ./...
+
+  diff:
+    # Forks get no OIDC token, so outside pull requests show no diff.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      TLPASS_API_DIST: ${{ github.workspace }}/api/dist
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: psi-project-007/tlpass-api
+          path: api
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: make -C api build
+
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::973679386229:role/tlpass-dev-diff
+          aws-region: eu-central-1
+
+      - name: cdk diff
+        run: npx aws-cdk@2.1149.0 diff tlpass-dev --no-color > diff.txt 2>&1 || true
+
+      - name: Comment the diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo '### cdk diff tlpass-dev'
+            echo '```'
+            head -c 60000 diff.txt
+            echo '```'
+          } > body.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file body.md --edit-last --create-if-none

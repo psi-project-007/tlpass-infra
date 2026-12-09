@@ -1,0 +1,117 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/aws/aws-cdk-go/awscdk/v2"
+	"github.com/aws/aws-cdk-go/awscdk/v2/assertions"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awslogs"
+	"github.com/aws/jsii-runtime-go"
+)
+
+type obj = map[string]interface{}
+
+// fakeDist makes the folders the tlpass-api build would produce.
+func fakeDist(t *testing.T) {
+	dir := t.TempDir()
+	for _, fn := range []string{"api", "triggers"} {
+		if err := os.MkdirAll(filepath.Join(dir, fn), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, fn, "bootstrap"), []byte("stub"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("TLPASS_API_DIST", dir)
+}
+
+func devStack(t *testing.T) awscdk.Stack {
+	fakeDist(t)
+	app := awscdk.NewApp(&awscdk.AppProps{Context: &obj{
+		"tlpass": obj{
+			"dev": obj{
+				"account": "111111111111", "tableRead": 2, "tableWrite": 2, "gsiRead": 1, "gsiWrite": 1,
+				"throttleRate": 20, "throttleBurst": 40, "corsOrigins": []string{"https://example.test"},
+			},
+		},
+	}})
+	return NewTlpassStack(app, "dev")
+}
+
+func TestStackTagsAndLogRetention(t *testing.T) {
+	defer jsii.Close()
+	stack := devStack(t)
+
+	// A bare log group with no retention gets the default from the aspect.
+	awslogs.NewCfnLogGroup(stack, jsii.String("Probe"), &awslogs.CfnLogGroupProps{})
+
+	template := assertions.Template_FromStack(stack, nil)
+	template.HasResourceProperties(jsii.String("AWS::Logs::LogGroup"), obj{
+		"RetentionInDays": logRetentionDays,
+		"Tags": assertions.Match_ArrayWith(&[]interface{}{
+			obj{"Key": "app", "Value": "tlpass"},
+			obj{"Key": "env", "Value": "dev"},
+		}),
+	})
+	template.ResourcePropertiesCountIs(jsii.String("AWS::Logs::LogGroup"), obj{"RetentionInDays": logRetentionDays}, jsii.Number(3))
+}
+
+func TestTable(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.HasResourceProperties(jsii.String("AWS::DynamoDB::Table"), obj{
+		"TableName":               "tlpass-dev",
+		"ProvisionedThroughput":   obj{"ReadCapacityUnits": 2, "WriteCapacityUnits": 2},
+		"TimeToLiveSpecification": obj{"AttributeName": "ttl", "Enabled": true},
+		"LocalSecondaryIndexes":   assertions.Match_ArrayWith(&[]interface{}{assertions.Match_ObjectLike(&obj{"IndexName": "LSI1"})}),
+		"GlobalSecondaryIndexes": assertions.Match_ArrayWith(&[]interface{}{assertions.Match_ObjectLike(&obj{
+			"IndexName": "GSI1", "ProvisionedThroughput": obj{"ReadCapacityUnits": 1, "WriteCapacityUnits": 1},
+		})}),
+	})
+}
+
+func TestUserPool(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPool"), obj{
+		"MfaConfiguration":       "ON",
+		"EnabledMfas":            []string{"SOFTWARE_TOKEN_MFA"},
+		"UsernameAttributes":     []string{"email"},
+		"UserPoolTier":           "LITE",
+		"AccountRecoverySetting": obj{"RecoveryMechanisms": []obj{{"Name": "admin_only", "Priority": 1}}},
+		"LambdaConfig":           assertions.Match_ObjectLike(&obj{"PreSignUp": assertions.Match_AnyValue()}),
+	})
+	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
+		"GenerateSecret":        false,
+		"EnableTokenRevocation": true,
+		"ExplicitAuthFlows": assertions.Match_ArrayWith(&[]interface{}{
+			"ALLOW_ADMIN_USER_PASSWORD_AUTH", "ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH",
+		}),
+	})
+}
+
+func TestFunctions(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"), obj{
+		"Runtime": "provided.al2023", "Architectures": []string{"arm64"},
+		"MemorySize": 128, "ReservedConcurrentExecutions": reservedConcurrency,
+	}, jsii.Number(2))
+}
+
+func TestHttpAPI(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Stage"), obj{
+		"StageName":            "$default",
+		"DefaultRouteSettings": obj{"ThrottlingRateLimit": 20, "ThrottlingBurstLimit": 40},
+	})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
+		"RouteKey": "GET /prelogin", "AuthorizationType": "NONE",
+	})
+	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"AuthorizationType": "JWT"},
+		jsii.Number(len(protectedRoutes)))
+	template.HasOutput(jsii.String("ApiUrl"), obj{})
+}
