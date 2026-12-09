@@ -19,6 +19,18 @@
       "Condition": { "StringEquals": { "aws:RequestedRegion": "eu-central-1" } }
     },
     {
+      "Sid": "TlpassWebBucket",
+      "Effect": "Allow",
+      "Action": "s3:*",
+      "Resource": "arn:aws:s3:::tlpass-*"
+    },
+    {
+      "Sid": "TlpassCloudFront",
+      "Effect": "Allow",
+      "Action": "cloudfront:*",
+      "Resource": "*"
+    },
+    {
       "Sid": "TlpassParameters",
       "Effect": "Allow",
       "Action": [

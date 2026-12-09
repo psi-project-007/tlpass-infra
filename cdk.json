@@ -20,7 +20,7 @@
         "gsiRead": 1, "gsiWrite": 1,
         "throttleRate": 20, "throttleBurst": 40,
         "apiDomain": "", "appDomain": "",
-        "corsOrigins": ["https://psi-project-007.github.io", "http://localhost:5173"]
+        "corsOrigins": ["http://localhost:5173"]
       },
       "prod": {
         "account": "195682970475",

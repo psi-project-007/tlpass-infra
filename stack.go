@@ -34,7 +34,12 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	table := newTable(stack, name, cfg, removal)
 	fns := newFunctions(stack, name, table)
 	pool, client := newUserPool(stack, name, fns.triggers, removal)
-	api := newHttpAPI(stack, name, cfg, pool, client, fns.api)
+	site := newWeb(stack, name, cfg)
+	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, client, fns.api)
+	if env == "dev" {
+		// Prod will deploy from a release tag with its own role (DEC-026).
+		newWebDeployRole(stack, name, cfg, site)
+	}
 
 	out := func(id, value string) {
 		awscdk.NewCfnOutput(stack, jsii.String(id), &awscdk.CfnOutputProps{Value: jsii.String(value)})
@@ -43,6 +48,9 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	out("UserPoolId", *pool.UserPoolId())
 	out("UserPoolClientId", *client.UserPoolClientId())
 	out("TableName", *table.TableName())
+	out("AppUrl", site.url)
+	out("AppBucket", *site.bucket.BucketName())
+	out("DistributionId", *site.distribution.DistributionId())
 
 	return stack
 }
