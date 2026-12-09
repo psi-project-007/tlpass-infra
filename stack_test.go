@@ -115,3 +115,58 @@ func TestHttpAPI(t *testing.T) {
 		jsii.Number(len(protectedRoutes)))
 	template.HasOutput(jsii.String("ApiUrl"), obj{})
 }
+
+func TestWeb(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.HasResourceProperties(jsii.String("AWS::S3::Bucket"), obj{
+		"BucketName": "tlpass-dev-web-111111111111",
+		"PublicAccessBlockConfiguration": obj{
+			"BlockPublicAcls": true, "BlockPublicPolicy": true, "IgnorePublicAcls": true, "RestrictPublicBuckets": true,
+		},
+	})
+	template.HasResource(jsii.String("AWS::S3::Bucket"), obj{"DeletionPolicy": "Retain"})
+	template.ResourceCountIs(jsii.String("AWS::CloudFront::OriginAccessControl"), jsii.Number(1))
+	template.HasResourceProperties(jsii.String("AWS::CloudFront::Distribution"), obj{
+		"DistributionConfig": assertions.Match_ObjectLike(&obj{
+			"DefaultRootObject": "index.html",
+			"PriceClass":        "PriceClass_100",
+			"DefaultCacheBehavior": assertions.Match_ObjectLike(&obj{
+				"ViewerProtocolPolicy": "redirect-to-https",
+			}),
+		}),
+	})
+	template.HasResourceProperties(jsii.String("AWS::CloudFront::ResponseHeadersPolicy"), obj{
+		"ResponseHeadersPolicyConfig": assertions.Match_ObjectLike(&obj{
+			"SecurityHeadersConfig": assertions.Match_ObjectLike(&obj{
+				"ContentSecurityPolicy": obj{"ContentSecurityPolicy": webCSP, "Override": true},
+				"FrameOptions":          obj{"FrameOption": "DENY", "Override": true},
+			}),
+		}),
+	})
+
+	// The API accepts the portal's CloudFront URL and the origins from cdk.json.
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Api"), obj{
+		"CorsConfiguration": assertions.Match_ObjectLike(&obj{
+			"AllowOrigins": assertions.Match_ArrayWith(&[]interface{}{
+				obj{"Fn::Join": assertions.Match_AnyValue()},
+				"https://example.test",
+			}),
+		}),
+	})
+
+	template.HasResourceProperties(jsii.String("AWS::IAM::Role"), obj{
+		"RoleName": "tlpass-dev-web-deploy",
+		"AssumeRolePolicyDocument": assertions.Match_ObjectLike(&obj{
+			"Statement": []interface{}{assertions.Match_ObjectLike(&obj{
+				"Condition": obj{"StringEquals": obj{
+					"token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+					"token.actions.githubusercontent.com:sub": webDeploySub,
+				}},
+			})},
+		}),
+	})
+	for _, o := range []string{"AppUrl", "AppBucket", "DistributionId"} {
+		template.HasOutput(jsii.String(o), obj{})
+	}
+}

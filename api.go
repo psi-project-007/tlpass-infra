@@ -34,11 +34,12 @@ var protectedRoutes = []route{
 	{awsapigatewayv2.HttpMethod_DELETE, "/items/trash"},
 }
 
-func newHttpAPI(stack awscdk.Stack, name string, cfg EnvConfig, pool awscognito.UserPool,
+// corsOrigins are the portal's own URL plus the extra ones in cdk.json, such as the local dev server.
+func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvConfig, pool awscognito.UserPool,
 	client awscognito.UserPoolClient, fn awslambda.Function) awsapigatewayv2.HttpApi {
 
-	origins := make([]*string, 0, len(cfg.CorsOrigins))
-	for _, o := range cfg.CorsOrigins {
+	origins := make([]*string, 0, len(corsOrigins))
+	for _, o := range corsOrigins {
 		origins = append(origins, jsii.String(o))
 	}
 
