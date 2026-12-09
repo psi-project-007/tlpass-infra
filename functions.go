@@ -55,8 +55,9 @@ func newFunctions(stack awscdk.Stack, name string, table awsdynamodb.Table) func
 	api := newFunction(stack, "ApiFunction", name+"-api", "api", env)
 	table.GrantReadWriteData(api)
 
+	// The pre-signup trigger only puts the sign-up records (TPASS-122).
 	triggers := newFunction(stack, "TriggersFunction", name+"-triggers", "triggers", env)
-	table.GrantReadWriteData(triggers)
+	table.Grant(triggers, jsii.String("dynamodb:PutItem"))
 
 	return functions{api: api, triggers: triggers}
 }
