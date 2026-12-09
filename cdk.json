@@ -1,5 +1,5 @@
 {
-  "app": "go mod download && go run tlpass-infra.go",
+  "app": "go mod download && go run .",
   "watch": {
     "include": [
       "**"
@@ -13,6 +13,24 @@
     ]
   },
   "context": {
+    "tlpass": {
+      "dev": {
+        "account": "973679386229",
+        "tableRead": 2, "tableWrite": 2,
+        "gsiRead": 1, "gsiWrite": 1,
+        "throttleRate": 20, "throttleBurst": 40,
+        "apiDomain": "", "appDomain": "",
+        "corsOrigins": ["https://psi-project-007.github.io", "http://localhost:5173"]
+      },
+      "prod": {
+        "account": "195682970475",
+        "tableRead": 12, "tableWrite": 12,
+        "gsiRead": 6, "gsiWrite": 6,
+        "throttleRate": 20, "throttleBurst": 40,
+        "apiDomain": "", "appDomain": "",
+        "corsOrigins": []
+      }
+    },
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,
     "@aws-cdk/aws-apigateway:authorizerChangeDeploymentLogicalId": true,
     "@aws-cdk/aws-apigateway:disableCloudWatchRole": true,
