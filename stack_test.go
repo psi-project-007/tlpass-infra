@@ -99,6 +99,14 @@ func TestFunctions(t *testing.T) {
 		"Runtime": "provided.al2023", "Architectures": []string{"arm64"},
 		"MemorySize": 128, "ReservedConcurrentExecutions": reservedConcurrency,
 	}, jsii.Number(2))
+
+	// The triggers role can only put items in the table (TPASS-122).
+	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
+		"PolicyName": assertions.Match_StringLikeRegexp(jsii.String("^TriggersFunctionServiceRoleDefaultPolicy")),
+		"PolicyDocument": obj{"Statement": []interface{}{obj{
+			"Action": "dynamodb:PutItem", "Effect": "Allow", "Resource": assertions.Match_AnyValue(),
+		}}, "Version": "2012-10-17"},
+	})
 }
 
 func TestHttpAPI(t *testing.T) {
