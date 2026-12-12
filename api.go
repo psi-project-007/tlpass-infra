@@ -13,25 +13,30 @@ import (
 type route struct {
 	method awsapigatewayv2.HttpMethod
 	path   string
+	// rate and burst, when set, throttle this route below the stage default.
+	rate, burst float64
 }
 
-// publicRoutes answer without a token (design doc, Data model and API).
+func (r route) key() string { return string(r.method) + " " + r.path }
+
+// publicRoutes answer without a token (design doc, Data model and API). They are
+// throttled on their own, so anonymous callers cannot use up the stage limit (TPASS-134).
 var publicRoutes = []route{
-	{awsapigatewayv2.HttpMethod_GET, "/prelogin"},
+	{method: awsapigatewayv2.HttpMethod_GET, path: "/prelogin", rate: 5, burst: 10},
 }
 
 // protectedRoutes need a valid Cognito token. Later stories add theirs here.
 var protectedRoutes = []route{
-	{awsapigatewayv2.HttpMethod_GET, "/profile"},
-	{awsapigatewayv2.HttpMethod_POST, "/profile"},
-	{awsapigatewayv2.HttpMethod_POST, "/profile/recovery-confirmed"},
-	{awsapigatewayv2.HttpMethod_GET, "/items"},
-	{awsapigatewayv2.HttpMethod_POST, "/items"},
-	{awsapigatewayv2.HttpMethod_PUT, "/items/{id}"},
-	{awsapigatewayv2.HttpMethod_DELETE, "/items/{id}"},
-	{awsapigatewayv2.HttpMethod_POST, "/items/{id}/trash"},
-	{awsapigatewayv2.HttpMethod_POST, "/items/{id}/restore"},
-	{awsapigatewayv2.HttpMethod_DELETE, "/items/trash"},
+	{method: awsapigatewayv2.HttpMethod_GET, path: "/profile"},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile"},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile/recovery-confirmed"},
+	{method: awsapigatewayv2.HttpMethod_GET, path: "/items"},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/items"},
+	{method: awsapigatewayv2.HttpMethod_PUT, path: "/items/{id}"},
+	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/items/{id}"},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/items/{id}/trash"},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/items/{id}/restore"},
+	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/items/trash"},
 }
 
 // corsOrigins are the portal's own URL plus the extra ones in cdk.json, such as the local dev server.
@@ -57,7 +62,7 @@ func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvCo
 		},
 	})
 
-	awsapigatewayv2.NewHttpStage(stack, jsii.String("DefaultStage"), &awsapigatewayv2.HttpStageProps{
+	stage := awsapigatewayv2.NewHttpStage(stack, jsii.String("DefaultStage"), &awsapigatewayv2.HttpStageProps{
 		HttpApi:    api,
 		StageName:  jsii.String("$default"),
 		AutoDeploy: jsii.Bool(true),
@@ -73,18 +78,32 @@ func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvCo
 			UserPoolClients: &[]awscognito.IUserPoolClient{client},
 		})
 
+	routeSettings := map[string]interface{}{}
 	add := func(routes []route, auth awsapigatewayv2.IHttpRouteAuthorizer) {
 		for _, r := range routes {
-			api.AddRoutes(&awsapigatewayv2.AddRoutesOptions{
+			added := api.AddRoutes(&awsapigatewayv2.AddRoutesOptions{
 				Path:        jsii.String(r.path),
 				Methods:     &[]awsapigatewayv2.HttpMethod{r.method},
 				Integration: integration,
 				Authorizer:  auth,
 			})
+			if r.rate > 0 {
+				routeSettings[r.key()] = map[string]interface{}{"ThrottlingRateLimit": r.rate, "ThrottlingBurstLimit": r.burst}
+				// Route settings name a route key, which must exist before the stage refers to it.
+				for _, rt := range *added {
+					stage.Node().AddDependency(rt)
+				}
+			}
 		}
 	}
 	add(publicRoutes, awsapigatewayv2.NewHttpNoneAuthorizer())
 	add(protectedRoutes, authorizer)
+
+	// The L2 stage has no per-route settings yet, so set them on the underlying CfnStage.
+	if len(routeSettings) > 0 {
+		cfn := stage.Node().DefaultChild().(awsapigatewayv2.CfnStage)
+		cfn.AddPropertyOverride(jsii.String("RouteSettings"), routeSettings)
+	}
 
 	return api
 }
