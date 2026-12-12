@@ -121,6 +121,9 @@ func TestHttpAPI(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
 		"RouteKey": "GET /prelogin", "AuthorizationType": "NONE",
 	})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
+		"RouteKey": "POST /sessions", "AuthorizationType": "JWT",
+	})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"AuthorizationType": "JWT"},
 		jsii.Number(len(protectedRoutes)))
 	template.HasOutput(jsii.String("ApiUrl"), obj{})
