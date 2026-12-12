@@ -130,6 +130,9 @@ func TestHttpAPI(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
 		"RouteKey": "DELETE /sessions/current", "AuthorizationType": "JWT",
 	})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
+		"RouteKey": "PUT /profile/settings", "AuthorizationType": "JWT",
+	})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"AuthorizationType": "JWT"},
 		jsii.Number(len(protectedRoutes)))
 	template.HasOutput(jsii.String("ApiUrl"), obj{})

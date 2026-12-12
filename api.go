@@ -32,6 +32,7 @@ var protectedRoutes = []route{
 	{method: awsapigatewayv2.HttpMethod_GET, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile/recovery-confirmed"},
+	{method: awsapigatewayv2.HttpMethod_PUT, path: "/profile/settings"}, // auto-lock settings (TPASS-166)
 	{method: awsapigatewayv2.HttpMethod_GET, path: "/items"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/items"},
 	{method: awsapigatewayv2.HttpMethod_PUT, path: "/items/{id}"},
