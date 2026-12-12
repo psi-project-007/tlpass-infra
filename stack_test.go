@@ -86,6 +86,9 @@ func TestUserPool(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
 		"GenerateSecret":        false,
 		"EnableTokenRevocation": true,
+		// TPASS-162: a sign-in lasts 7 days, then a full login with MFA (TLP-013).
+		"RefreshTokenValidity": 10080,
+		"TokenValidityUnits":   assertions.Match_ObjectLike(&obj{"RefreshToken": "minutes"}),
 		"ExplicitAuthFlows": assertions.Match_ArrayWith(&[]interface{}{
 			"ALLOW_ADMIN_USER_PASSWORD_AUTH", "ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH",
 		}),
