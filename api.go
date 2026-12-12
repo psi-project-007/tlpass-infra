@@ -28,6 +28,7 @@ var publicRoutes = []route{
 // protectedRoutes need a valid Cognito token. Later stories add theirs here.
 var protectedRoutes = []route{
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/sessions"},
+	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/sessions/current"}, // logout (TPASS-142)
 	{method: awsapigatewayv2.HttpMethod_GET, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile/recovery-confirmed"},
