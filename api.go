@@ -22,6 +22,7 @@ var publicRoutes = []route{
 
 // protectedRoutes need a valid Cognito token. Later stories add theirs here.
 var protectedRoutes = []route{
+	{awsapigatewayv2.HttpMethod_POST, "/sessions"},
 	{awsapigatewayv2.HttpMethod_GET, "/profile"},
 	{awsapigatewayv2.HttpMethod_POST, "/profile"},
 	{awsapigatewayv2.HttpMethod_POST, "/profile/recovery-confirmed"},
