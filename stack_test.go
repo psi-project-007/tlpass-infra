@@ -115,6 +115,8 @@ func TestHttpAPI(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Stage"), obj{
 		"StageName":            "$default",
 		"DefaultRouteSettings": obj{"ThrottlingRateLimit": 20, "ThrottlingBurstLimit": 40},
+		// TPASS-134: the public route has its own, lower throttle.
+		"RouteSettings": obj{"GET /prelogin": obj{"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10}},
 	})
 	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
 		"RouteKey": "GET /prelogin", "AuthorizationType": "NONE",
