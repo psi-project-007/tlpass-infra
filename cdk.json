@@ -16,7 +16,7 @@
     "tlpass": {
       "dev": {
         "account": "973679386229",
-        "tableRead": 2, "tableWrite": 2,
+        "tableRead": 10, "tableWrite": 10,
         "gsiRead": 1, "gsiWrite": 1,
         "throttleRate": 20, "throttleBurst": 40,
         "apiDomain": "", "appDomain": "",
