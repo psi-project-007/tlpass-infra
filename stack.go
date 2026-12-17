@@ -39,7 +39,7 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, client, fns.api)
 	if env == "dev" {
 		// Prod will deploy from a release tag with its own role (DEC-026).
-		newWebDeployRole(stack, name, cfg, site)
+		newWebDeployRole(stack, name, cfg, site, table)
 	}
 
 	out := func(id, value string) {

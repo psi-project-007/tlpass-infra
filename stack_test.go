@@ -194,6 +194,17 @@ func TestWeb(t *testing.T) {
 			})},
 		}),
 	})
+	// TPASS-129: the e2e job may read the dev table and update only a code's timing fields.
+	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
+		"PolicyDocument": assertions.Match_ObjectLike(&obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{
+			assertions.Match_ObjectLike(&obj{"Action": "dynamodb:GetItem", "Effect": "Allow"}),
+			assertions.Match_ObjectLike(&obj{"Action": "dynamodb:UpdateItem", "Condition": obj{
+				"ForAllValues:StringEquals": obj{"dynamodb:Attributes": backdateAttributes},
+				"StringEqualsIfExists":      obj{"dynamodb:ReturnValues": "NONE"},
+			}}),
+		})}),
+		"Roles": []interface{}{obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("WebDeployRole"))}},
+	})
 	for _, o := range []string{"AppUrl", "AppBucket", "DistributionId"} {
 		template.HasOutput(jsii.String(o), obj{})
 	}
