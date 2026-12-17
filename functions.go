@@ -3,9 +3,14 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/aws/aws-cdk-go/awscdk/v2"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awscognito"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsdynamodb"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awsevents"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awseventstargets"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awsiam"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awslambda"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awslogs"
 	"github.com/aws/jsii-runtime-go"
@@ -17,6 +22,7 @@ const reservedConcurrency = 10
 type functions struct {
 	api      awslambda.Function
 	triggers awslambda.Function
+	cleanup  awslambda.Function
 }
 
 // apiDist is where the tlpass-api build puts one folder per function, each holding
@@ -28,7 +34,7 @@ func apiDist() string {
 	return filepath.Join("..", "tlpass-api", "dist")
 }
 
-func newFunction(stack awscdk.Stack, id, name, folder string, env map[string]*string) awslambda.Function {
+func newFunction(stack awscdk.Stack, id, name, folder string, env map[string]*string, concurrency float64) awslambda.Function {
 	logs := awslogs.NewLogGroup(stack, jsii.String(id+"Logs"), &awslogs.LogGroupProps{
 		LogGroupName:  jsii.String("/aws/lambda/" + name),
 		Retention:     awslogs.RetentionDays_ONE_WEEK,
@@ -43,21 +49,70 @@ func newFunction(stack awscdk.Stack, id, name, folder string, env map[string]*st
 		Code:                         awslambda.Code_FromAsset(jsii.String(filepath.Join(apiDist(), folder)), nil),
 		MemorySize:                   jsii.Number(128),
 		Timeout:                      awscdk.Duration_Seconds(jsii.Number(10)),
-		ReservedConcurrentExecutions: jsii.Number(reservedConcurrency),
+		ReservedConcurrentExecutions: jsii.Number(concurrency),
 		Environment:                  &env,
 		LogGroup:                     logs,
 	})
 }
 
-func newFunctions(stack awscdk.Stack, name string, table awsdynamodb.Table) functions {
+func newFunctions(stack awscdk.Stack, name string, cfg EnvConfig, table awsdynamodb.Table) functions {
 	env := map[string]*string{"TABLE_NAME": table.TableName()}
+	mailEnv := map[string]*string{"TABLE_NAME": table.TableName()}
+	if cfg.BrevoKeyParam != "" && cfg.MailFrom != "" {
+		mailEnv["BREVO_KEY_PARAM"] = jsii.String(cfg.BrevoKeyParam)
+		mailEnv["MAIL_FROM"] = jsii.String(cfg.MailFrom)
+	}
+	apiEnv := map[string]*string{}
+	for k, v := range mailEnv {
+		apiEnv[k] = v
+	}
+	if cfg.TestInbox {
+		apiEnv["TEST_INBOX"] = jsii.String("1")
+	}
 
-	api := newFunction(stack, "ApiFunction", name+"-api", "api", env)
+	api := newFunction(stack, "ApiFunction", name+"-api", "api", apiEnv, reservedConcurrency)
 	table.GrantReadWriteData(api)
 
-	// The pre-signup trigger only puts the sign-up records (TPASS-122).
-	triggers := newFunction(stack, "TriggersFunction", name+"-triggers", "triggers", env)
+	// The pre-signup trigger only puts the sign-up records and the first code (TPASS-122, TPASS-126).
+	triggers := newFunction(stack, "TriggersFunction", name+"-triggers", "triggers", mailEnv, reservedConcurrency)
 	table.Grant(triggers, jsii.String("dynamodb:PutItem"))
 
-	return functions{api: api, triggers: triggers}
+	// Both send codes, so both read the Brevo key, and only that parameter (TPASS-125).
+	if _, ok := mailEnv["BREVO_KEY_PARAM"]; ok {
+		read := awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+			Actions: jsii.Strings("ssm:GetParameter"),
+			Resources: jsii.Strings(*awscdk.Stack_Of(stack).FormatArn(&awscdk.ArnComponents{
+				Service: jsii.String("ssm"), Resource: jsii.String("parameter"),
+				ResourceName: jsii.String(strings.TrimPrefix(cfg.BrevoKeyParam, "/")),
+			})),
+		})
+		api.AddToRolePolicy(read)
+		triggers.AddToRolePolicy(read)
+	}
+
+	// The daily cleanup of unverified accounts (TPASS-128) runs the triggers binary as its
+	// own function, because the trigger cannot be given the pool id of the pool it is attached to.
+	cleanup := newFunction(stack, "CleanupFunction", name+"-cleanup", "triggers", env, 1)
+	table.Grant(cleanup, jsii.String("dynamodb:Query"), jsii.String("dynamodb:DeleteItem"))
+	cleanup.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions:   jsii.Strings("dynamodb:Query"),
+		Resources: jsii.Strings(*table.TableArn() + "/index/GSI1"),
+	}))
+
+	return functions{api: api, triggers: triggers, cleanup: cleanup}
+}
+
+// scheduleCleanup gives the cleanup the pool id and permission to delete its users, and
+// runs it once a day (TLP-002 AC5).
+func scheduleCleanup(stack awscdk.Stack, cleanup awslambda.Function, pool awscognito.UserPool) {
+	cleanup.AddEnvironment(jsii.String("USER_POOL_ID"), pool.UserPoolId(), nil)
+	cleanup.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions:   jsii.Strings("cognito-idp:AdminDeleteUser"),
+		Resources: jsii.Strings(*pool.UserPoolArn()),
+	}))
+	rule := awsevents.NewRule(stack, jsii.String("CleanupSchedule"), &awsevents.RuleProps{
+		Description: jsii.String("Delete accounts still unverified after 15 days (TLP-002)"),
+		Schedule:    awsevents.Schedule_Cron(&awsevents.CronOptions{Hour: jsii.String("3"), Minute: jsii.String("0")}),
+	})
+	rule.AddTarget(awseventstargets.NewLambdaFunction(cleanup, nil))
 }

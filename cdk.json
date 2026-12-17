@@ -20,7 +20,9 @@
         "gsiRead": 1, "gsiWrite": 1,
         "throttleRate": 20, "throttleBurst": 40,
         "apiDomain": "", "appDomain": "",
-        "corsOrigins": ["http://localhost:5173"]
+        "corsOrigins": ["http://localhost:5173"],
+        "brevoKeyParam": "/tlpass/dev/brevo/api-key", "mailFrom": "",
+        "testInbox": true
       },
       "prod": {
         "account": "195682970475",
@@ -28,7 +30,9 @@
         "gsiRead": 6, "gsiWrite": 6,
         "throttleRate": 20, "throttleBurst": 40,
         "apiDomain": "", "appDomain": "",
-        "corsOrigins": []
+        "corsOrigins": [],
+        "brevoKeyParam": "", "mailFrom": "",
+        "testInbox": false
       }
     },
     "@aws-cdk-containers/ecs-service-extensions:enableDefaultLogDriver": true,

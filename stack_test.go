@@ -28,15 +28,20 @@ func fakeDist(t *testing.T) {
 }
 
 func devStack(t *testing.T) awscdk.Stack {
+	return devStackWith(t, obj{})
+}
+
+// devStackWith builds tlpass-dev with extra settings on top of the test defaults.
+func devStackWith(t *testing.T, extra obj) awscdk.Stack {
 	fakeDist(t)
-	app := awscdk.NewApp(&awscdk.AppProps{Context: &obj{
-		"tlpass": obj{
-			"dev": obj{
-				"account": "111111111111", "tableRead": 2, "tableWrite": 2, "gsiRead": 1, "gsiWrite": 1,
-				"throttleRate": 20, "throttleBurst": 40, "corsOrigins": []string{"https://example.test"},
-			},
-		},
-	}})
+	dev := obj{
+		"account": "111111111111", "tableRead": 2, "tableWrite": 2, "gsiRead": 1, "gsiWrite": 1,
+		"throttleRate": 20, "throttleBurst": 40, "corsOrigins": []string{"https://example.test"},
+	}
+	for k, v := range extra {
+		dev[k] = v
+	}
+	app := awscdk.NewApp(&awscdk.AppProps{Context: &obj{"tlpass": obj{"dev": dev}}})
 	return NewTlpassStack(app, "dev")
 }
 
@@ -55,7 +60,7 @@ func TestStackTagsAndLogRetention(t *testing.T) {
 			obj{"Key": "env", "Value": "dev"},
 		}),
 	})
-	template.ResourcePropertiesCountIs(jsii.String("AWS::Logs::LogGroup"), obj{"RetentionInDays": logRetentionDays}, jsii.Number(3))
+	template.ResourcePropertiesCountIs(jsii.String("AWS::Logs::LogGroup"), obj{"RetentionInDays": logRetentionDays}, jsii.Number(4)) // three functions and the probe
 }
 
 func TestTable(t *testing.T) {
@@ -102,6 +107,7 @@ func TestFunctions(t *testing.T) {
 		"Runtime": "provided.al2023", "Architectures": []string{"arm64"},
 		"MemorySize": 128, "ReservedConcurrentExecutions": reservedConcurrency,
 	}, jsii.Number(2))
+	template.ResourceCountIs(jsii.String("AWS::Lambda::Function"), jsii.Number(3))
 
 	// The triggers role can only put items in the table (TPASS-122).
 	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
@@ -191,4 +197,77 @@ func TestWeb(t *testing.T) {
 	for _, o := range []string{"AppUrl", "AppBucket", "DistributionId"} {
 		template.HasOutput(jsii.String(o), obj{})
 	}
+}
+
+// TPASS-127: the verification routes are public and throttled on their own; the test
+// inbox exists only where the config turns it on.
+func TestVerifyEmailRoutes(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	for _, key := range []string{"POST /verify-email", "POST /verify-email/resend"} {
+		template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": key, "AuthorizationType": "NONE"})
+	}
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Stage"), obj{"RouteSettings": obj{
+		"GET /prelogin":             obj{"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10},
+		"POST /verify-email":        obj{"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10},
+		"POST /verify-email/resend": obj{"ThrottlingRateLimit": 2, "ThrottlingBurstLimit": 5},
+	}})
+	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "GET /test-inbox"}, jsii.Number(0))
+	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"Environment": obj{"Variables": obj{"TEST_INBOX": "1"}}}, jsii.Number(0))
+
+	on := assertions.Template_FromStack(devStackWith(t, obj{"testInbox": true}), nil)
+	on.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "GET /test-inbox", "AuthorizationType": "NONE"})
+	on.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
+		"FunctionName": "tlpass-dev-api", "Environment": obj{"Variables": obj{"TEST_INBOX": "1"}},
+	})
+}
+
+// TPASS-125: with a key parameter and a sender, both code senders get them and may read
+// only that parameter. Without them nothing reads SSM.
+func TestBrevoKeyAccess(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.ResourcePropertiesCountIs(jsii.String("AWS::IAM::Policy"), obj{"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{
+		obj{"Action": "ssm:GetParameter", "Effect": "Allow", "Resource": assertions.Match_AnyValue()}})}}, jsii.Number(0))
+
+	on := assertions.Template_FromStack(devStackWith(t, obj{"brevoKeyParam": "/tlpass/dev/brevo/api-key", "mailFrom": "no-reply@example.test"}), nil)
+	for _, fn := range []string{"tlpass-dev-api", "tlpass-dev-triggers"} {
+		on.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{"FunctionName": fn, "Environment": obj{"Variables": obj{
+			"BREVO_KEY_PARAM": "/tlpass/dev/brevo/api-key", "MAIL_FROM": "no-reply@example.test",
+		}}})
+	}
+	for _, role := range []string{"^ApiFunctionServiceRoleDefaultPolicy", "^TriggersFunctionServiceRoleDefaultPolicy"} {
+		on.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
+			"PolicyName": assertions.Match_StringLikeRegexp(jsii.String(role)),
+			"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{obj{
+				"Action": "ssm:GetParameter", "Effect": "Allow",
+				"Resource": obj{"Fn::Join": []interface{}{"", []interface{}{"arn:", obj{"Ref": "AWS::Partition"},
+					":ssm:eu-central-1:111111111111:parameter/tlpass/dev/brevo/api-key"}}},
+			}})},
+		})
+	}
+}
+
+// TPASS-128: the cleanup runs daily with the pool id, may delete only that pool's users,
+// and may only query and delete in the table.
+func TestCleanup(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
+		"FunctionName": "tlpass-dev-cleanup", "ReservedConcurrentExecutions": 1,
+		"Environment": obj{"Variables": obj{"USER_POOL_ID": obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPool"))}}},
+	})
+	template.HasResourceProperties(jsii.String("AWS::Events::Rule"), obj{
+		"ScheduleExpression": "cron(0 3 * * ? *)",
+		"Targets":            assertions.Match_ArrayWith(&[]interface{}{assertions.Match_ObjectLike(&obj{"Arn": obj{"Fn::GetAtt": assertions.Match_ArrayWith(&[]interface{}{assertions.Match_StringLikeRegexp(jsii.String("^CleanupFunction"))})}})}),
+	})
+	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
+		"PolicyName": assertions.Match_StringLikeRegexp(jsii.String("^CleanupFunctionServiceRoleDefaultPolicy")),
+		"PolicyDocument": obj{"Statement": []interface{}{
+			obj{"Action": []interface{}{"dynamodb:Query", "dynamodb:DeleteItem"}, "Effect": "Allow", "Resource": assertions.Match_AnyValue()},
+			obj{"Action": "dynamodb:Query", "Effect": "Allow", "Resource": assertions.Match_AnyValue()},
+			obj{"Action": "cognito-idp:AdminDeleteUser", "Effect": "Allow", "Resource": obj{"Fn::GetAtt": assertions.Match_ArrayWith(&[]interface{}{assertions.Match_StringLikeRegexp(jsii.String("^UserPool"))})}},
+		}, "Version": "2012-10-17"},
+	})
 }
