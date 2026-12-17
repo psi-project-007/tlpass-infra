@@ -218,9 +218,13 @@ func TestVerifyEmailRoutes(t *testing.T) {
 
 	on := assertions.Template_FromStack(devStackWith(t, obj{"testInbox": true}), nil)
 	on.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "GET /test-inbox", "AuthorizationType": "NONE"})
-	on.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
-		"FunctionName": "tlpass-dev-api", "Environment": obj{"Variables": obj{"TEST_INBOX": "1"}},
-	})
+	for _, fn := range []string{"tlpass-dev-api", "tlpass-dev-triggers"} {
+		on.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
+			"FunctionName": fn, "Environment": obj{"Variables": obj{"TEST_INBOX": "1"}},
+		})
+	}
+	on.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"FunctionName": "tlpass-dev-cleanup", "Environment": obj{"Variables": obj{"TEST_INBOX": "1"}}}, jsii.Number(0))
 }
 
 // TPASS-125: with a key parameter and a sender, both code senders get them and may read

@@ -62,12 +62,14 @@ func newFunctions(stack awscdk.Stack, name string, cfg EnvConfig, table awsdynam
 		mailEnv["BREVO_KEY_PARAM"] = jsii.String(cfg.BrevoKeyParam)
 		mailEnv["MAIL_FROM"] = jsii.String(cfg.MailFrom)
 	}
+	// Both code senders keep .test codes in the test inbox only where it is on (dev);
+	// elsewhere those codes are dropped (TPASS-125).
+	if cfg.TestInbox {
+		mailEnv["TEST_INBOX"] = jsii.String("1")
+	}
 	apiEnv := map[string]*string{}
 	for k, v := range mailEnv {
 		apiEnv[k] = v
-	}
-	if cfg.TestInbox {
-		apiEnv["TEST_INBOX"] = jsii.String("1")
 	}
 
 	api := newFunction(stack, "ApiFunction", name+"-api", "api", apiEnv, reservedConcurrency)
