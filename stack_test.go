@@ -214,17 +214,17 @@ func TestVerifyEmailRoutes(t *testing.T) {
 	}})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "GET /test-inbox"}, jsii.Number(0))
 	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
-		obj{"Environment": obj{"Variables": obj{"TEST_INBOX": "1"}}}, jsii.Number(0))
+		obj{"Environment": obj{"Variables": obj{"TEST_MAILBOX": "on"}}}, jsii.Number(0))
 
 	on := assertions.Template_FromStack(devStackWith(t, obj{"testInbox": true}), nil)
 	on.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "GET /test-inbox", "AuthorizationType": "NONE"})
 	for _, fn := range []string{"tlpass-dev-api", "tlpass-dev-triggers"} {
 		on.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
-			"FunctionName": fn, "Environment": obj{"Variables": obj{"TEST_INBOX": "1"}},
+			"FunctionName": fn, "Environment": obj{"Variables": obj{"TEST_MAILBOX": "on"}},
 		})
 	}
 	on.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
-		obj{"FunctionName": "tlpass-dev-cleanup", "Environment": obj{"Variables": obj{"TEST_INBOX": "1"}}}, jsii.Number(0))
+		obj{"FunctionName": "tlpass-dev-cleanup", "Environment": obj{"Variables": obj{"TEST_MAILBOX": "on"}}}, jsii.Number(0))
 }
 
 // TPASS-125: with a key parameter and a sender, both code senders get them and may read

@@ -65,7 +65,7 @@ func newFunctions(stack awscdk.Stack, name string, cfg EnvConfig, table awsdynam
 	// Both code senders keep .test codes in the test inbox only where it is on (dev);
 	// elsewhere those codes are dropped (TPASS-125).
 	if cfg.TestInbox {
-		mailEnv["TEST_INBOX"] = jsii.String("1")
+		mailEnv["TEST_MAILBOX"] = jsii.String("on")
 	}
 	apiEnv := map[string]*string{}
 	for k, v := range mailEnv {
