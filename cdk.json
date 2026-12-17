@@ -21,7 +21,7 @@
         "throttleRate": 20, "throttleBurst": 40,
         "apiDomain": "", "appDomain": "",
         "corsOrigins": ["http://localhost:5173"],
-        "brevoKeyParam": "/tlpass/dev/brevo/api-key", "mailFrom": "",
+        "brevoKeyParam": "/tlpass/dev/brevo/api-key", "mailFrom": "gomaa@psicode.com",
         "testInbox": true
       },
       "prod": {
