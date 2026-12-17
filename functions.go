@@ -93,7 +93,9 @@ func newFunctions(stack awscdk.Stack, name string, cfg EnvConfig, table awsdynam
 	// The daily cleanup of unverified accounts (TPASS-128) runs the triggers binary as its
 	// own function, because the trigger cannot be given the pool id of the pool it is attached to.
 	cleanup := newFunction(stack, "CleanupFunction", name+"-cleanup", "triggers", env, 1)
-	table.Grant(cleanup, jsii.String("dynamodb:Query"), jsii.String("dynamodb:DeleteItem"))
+	// It claims each account (GetItem, UpdateItem) before deleting it (TPASS-128).
+	table.Grant(cleanup, jsii.String("dynamodb:Query"), jsii.String("dynamodb:GetItem"),
+		jsii.String("dynamodb:UpdateItem"), jsii.String("dynamodb:DeleteItem"))
 	cleanup.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
 		Actions:   jsii.Strings("dynamodb:Query"),
 		Resources: jsii.Strings(*table.TableArn() + "/index/GSI1"),

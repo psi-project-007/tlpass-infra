@@ -265,7 +265,7 @@ func TestCleanup(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
 		"PolicyName": assertions.Match_StringLikeRegexp(jsii.String("^CleanupFunctionServiceRoleDefaultPolicy")),
 		"PolicyDocument": obj{"Statement": []interface{}{
-			obj{"Action": []interface{}{"dynamodb:Query", "dynamodb:DeleteItem"}, "Effect": "Allow", "Resource": assertions.Match_AnyValue()},
+			obj{"Action": []interface{}{"dynamodb:Query", "dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:DeleteItem"}, "Effect": "Allow", "Resource": assertions.Match_AnyValue()},
 			obj{"Action": "dynamodb:Query", "Effect": "Allow", "Resource": assertions.Match_AnyValue()},
 			obj{"Action": "cognito-idp:AdminDeleteUser", "Effect": "Allow", "Resource": obj{"Fn::GetAtt": assertions.Match_ArrayWith(&[]interface{}{assertions.Match_StringLikeRegexp(jsii.String("^UserPool"))})}},
 		}, "Version": "2012-10-17"},
