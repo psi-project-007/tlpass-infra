@@ -109,11 +109,13 @@ func TestFunctions(t *testing.T) {
 	}, jsii.Number(2))
 	template.ResourceCountIs(jsii.String("AWS::Lambda::Function"), jsii.Number(3))
 
-	// The triggers role can only put items in the table (TPASS-122).
+	// The triggers role can only put, read and update single items in the table (TPASS-122,
+	// TPASS-139): no query, scan or delete.
 	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
 		"PolicyName": assertions.Match_StringLikeRegexp(jsii.String("^TriggersFunctionServiceRoleDefaultPolicy")),
 		"PolicyDocument": obj{"Statement": []interface{}{obj{
-			"Action": "dynamodb:PutItem", "Effect": "Allow", "Resource": assertions.Match_AnyValue(),
+			"Action": []string{"dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem"},
+			"Effect": "Allow", "Resource": assertions.Match_AnyValue(),
 		}}, "Version": "2012-10-17"},
 	})
 }
@@ -285,4 +287,33 @@ func TestCleanup(t *testing.T) {
 			obj{"Action": "cognito-idp:AdminDeleteUser", "Effect": "Allow", "Resource": obj{"Fn::GetAtt": assertions.Match_ArrayWith(&[]interface{}{assertions.Match_StringLikeRegexp(jsii.String("^UserPool"))})}},
 		}, "Version": "2012-10-17"},
 	})
+}
+
+// TPASS-140: with a Turnstile secret parameter, only the triggers function gets its name
+// and may read only that parameter. Without it nothing reads SSM.
+func TestTurnstileSecretAccess(t *testing.T) {
+	defer jsii.Close()
+	off := assertions.Template_FromStack(devStack(t), nil)
+	off.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"Environment": obj{"Variables": obj{"TURNSTILE_SECRET_PARAM": assertions.Match_AnyValue()}}}, jsii.Number(0))
+
+	on := assertions.Template_FromStack(devStackWith(t, obj{"turnstileSecretParam": "/tlpass/dev/turnstile/secret"}), nil)
+	on.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
+		"FunctionName": "tlpass-dev-triggers", "Environment": obj{"Variables": obj{"TURNSTILE_SECRET_PARAM": "/tlpass/dev/turnstile/secret"}},
+	})
+	on.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"Environment": obj{"Variables": obj{"TURNSTILE_SECRET_PARAM": assertions.Match_AnyValue()}}}, jsii.Number(1))
+	secret := obj{
+		"Action": "ssm:GetParameter", "Effect": "Allow",
+		"Resource": obj{"Fn::Join": []interface{}{"", []interface{}{"arn:", obj{"Ref": "AWS::Partition"},
+			":ssm:eu-central-1:111111111111:parameter/tlpass/dev/turnstile/secret"}}},
+	}
+	on.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
+		"PolicyName":     assertions.Match_StringLikeRegexp(jsii.String("^TriggersFunctionServiceRoleDefaultPolicy")),
+		"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{secret})},
+	})
+	on.ResourcePropertiesCountIs(jsii.String("AWS::IAM::Policy"), obj{
+		"PolicyName":     assertions.Match_StringLikeRegexp(jsii.String("^ApiFunctionServiceRoleDefaultPolicy")),
+		"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{secret})},
+	}, jsii.Number(0))
 }

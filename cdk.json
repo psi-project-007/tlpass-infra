@@ -22,6 +22,7 @@
         "apiDomain": "", "appDomain": "",
         "corsOrigins": ["http://localhost:5173"],
         "brevoKeyParam": "/tlpass/dev/brevo/api-key", "mailFrom": "gomaa@psicode.com",
+        "turnstileSecretParam": "/tlpass/dev/turnstile/secret",
         "testInbox": true
       },
       "prod": {
@@ -32,6 +33,7 @@
         "apiDomain": "", "appDomain": "",
         "corsOrigins": [],
         "brevoKeyParam": "", "mailFrom": "",
+        "turnstileSecretParam": "",
         "testInbox": false
       }
     },
