@@ -23,7 +23,14 @@ func (r route) key() string { return string(r.method) + " " + r.path }
 // throttled on their own, so anonymous callers cannot use up the stage limit (TPASS-134).
 var publicRoutes = []route{
 	{method: awsapigatewayv2.HttpMethod_GET, path: "/prelogin", rate: 5, burst: 10},
+	// Email verification runs before the first login (TLP-002, TPASS-127). Guessing is
+	// also capped by 5 wrong codes per code, and resends by 1 a minute and 5 a day.
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/verify-email", rate: 5, burst: 10},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/verify-email/resend", rate: 2, burst: 5},
 }
+
+// testInboxRoute lets the e2e tests read codes sent to reserved .test addresses. Dev only.
+var testInboxRoute = route{method: awsapigatewayv2.HttpMethod_GET, path: "/test-inbox", rate: 5, burst: 10}
 
 // protectedRoutes need a valid Cognito token. Later stories add theirs here.
 var protectedRoutes = []route{
@@ -99,7 +106,11 @@ func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvCo
 			}
 		}
 	}
-	add(publicRoutes, awsapigatewayv2.NewHttpNoneAuthorizer())
+	public := publicRoutes
+	if cfg.TestInbox {
+		public = append(append([]route{}, publicRoutes...), testInboxRoute)
+	}
+	add(public, awsapigatewayv2.NewHttpNoneAuthorizer())
 	add(protectedRoutes, authorizer)
 
 	// The L2 stage has no per-route settings yet, so set them on the underlying CfnStage.

@@ -4,6 +4,7 @@ import (
 	"github.com/aws/aws-cdk-go/awscdk/v2"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awscloudfront"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awscloudfrontorigins"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awsdynamodb"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsiam"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awss3"
 	"github.com/aws/jsii-runtime-go"
@@ -88,8 +89,9 @@ func newWeb(stack awscdk.Stack, name string, cfg EnvConfig) web {
 }
 
 // newWebDeployRole lets tlpass-web's main branch upload the portal, invalidate the
-// cache, and read this stack's outputs for the build settings.
-func newWebDeployRole(stack awscdk.Stack, name string, cfg EnvConfig, w web) {
+// cache, and read this stack's outputs for the build settings. Its post-deploy e2e job may
+// also read dev records and backdate a fake sign-up's code (TPASS-129 step 3).
+func newWebDeployRole(stack awscdk.Stack, name string, cfg EnvConfig, w web, table awsdynamodb.Table) {
 	provider := "arn:aws:iam::" + cfg.Account + ":oidc-provider/token.actions.githubusercontent.com"
 	role := awsiam.NewRole(stack, jsii.String("WebDeployRole"), &awsiam.RoleProps{
 		RoleName: jsii.String(name + "-web-deploy"),
@@ -107,4 +109,23 @@ func newWebDeployRole(stack awscdk.Stack, name string, cfg EnvConfig, w web) {
 		Actions:   jsii.Strings("cloudformation:DescribeStacks"),
 		Resources: jsii.Strings(*stack.StackId()),
 	}))
+	// Dev table only (this role exists only in tlpass-dev): read records for the persistence
+	// checks, and update nothing but a code's expiry and send time.
+	role.AddToPolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions:   jsii.Strings("dynamodb:GetItem"),
+		Resources: jsii.Strings(*table.TableArn()),
+	}))
+	role.AddToPolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions:   jsii.Strings("dynamodb:UpdateItem"),
+		Resources: jsii.Strings(*table.TableArn()),
+		Conditions: &map[string]interface{}{
+			"ForAllValues:StringEquals": map[string]interface{}{"dynamodb:Attributes": backdateAttributes},
+			"StringEqualsIfExists":      map[string]interface{}{"dynamodb:ReturnValues": "NONE"},
+		},
+	}))
 }
+
+// backdateAttributes are all the attributes the e2e backdating update may name: the key
+// (its condition is attribute_exists(PK)) and the two timestamps it sets. Verification
+// state such as emailVerifiedAt or verifyCodeHash cannot be named, so it cannot be written.
+var backdateAttributes = []string{"PK", "SK", "verifyExpiresAt", "verifySentAt"}

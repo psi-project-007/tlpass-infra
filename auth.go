@@ -16,7 +16,7 @@ func newUserPool(stack awscdk.Stack, name string, triggers awslambda.Function, r
 		SelfSignUpEnabled:   jsii.Bool(true),
 		SignInAliases:       &awscognito.SignInAliases{Email: jsii.Bool(true)},
 		SignInCaseSensitive: jsii.Bool(false),
-		// The pre-signup trigger confirms and verifies; Cognito never sends a code.
+		// The pre-signup trigger confirms the user and sends its own code (TLP-002); Cognito never sends one.
 		AutoVerify:      &awscognito.AutoVerifiedAttrs{Email: jsii.Bool(false)},
 		Mfa:             awscognito.Mfa_REQUIRED,
 		MfaSecondFactor: &awscognito.MfaSecondFactor{Otp: jsii.Bool(true), Sms: jsii.Bool(false)},

@@ -21,6 +21,13 @@ type EnvConfig struct {
 	ApiDomain     string   `json:"apiDomain"`
 	AppDomain     string   `json:"appDomain"`
 	CorsOrigins   []string `json:"corsOrigins"`
+	// BrevoKeyParam names the SSM SecureString holding the Brevo API key, and MailFrom is
+	// the Brevo-verified sender (TPASS-125). Either empty: no email is sent, and only
+	// reserved .test addresses get codes (through the test inbox).
+	BrevoKeyParam string `json:"brevoKeyParam"`
+	MailFrom      string `json:"mailFrom"`
+	// TestInbox turns on GET /test-inbox for .test addresses, for the e2e tests. Dev only.
+	TestInbox bool `json:"testInbox"`
 }
 
 func loadEnvConfig(scope constructs.Construct, env string) EnvConfig {
