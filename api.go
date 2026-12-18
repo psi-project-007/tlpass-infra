@@ -29,6 +29,9 @@ var publicRoutes = []route{
 var protectedRoutes = []route{
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/sessions"},
 	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/sessions/current"}, // logout (TPASS-142)
+	{method: awsapigatewayv2.HttpMethod_GET, path: "/sessions"},            // sessions list (TPASS-153)
+	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/sessions/{id}"},    // end one session (TPASS-153)
+	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/sessions"},         // ?others=true (TPASS-153)
 	{method: awsapigatewayv2.HttpMethod_GET, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile/recovery-confirmed"},
