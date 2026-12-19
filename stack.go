@@ -36,6 +36,7 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	pool, client := newUserPool(stack, name, fns.triggers, removal)
 	scheduleCleanup(stack, fns.cleanup, pool)
 	allowPasswordChange(fns.api, pool, cfg)
+	allowAccountDelete(fns.api, pool)
 	site := newWeb(stack, name, cfg)
 	allowMFAReset(stack, name, fns.api, pool, cfg, site.url)
 	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, client, fns.api)
