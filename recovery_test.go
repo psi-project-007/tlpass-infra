@@ -7,12 +7,12 @@ import (
 	"github.com/aws/jsii-runtime-go"
 )
 
-// TPASS-221, TPASS-222: the four recovery routes are public and throttled on their own, and the
+// TPASS-221, TPASS-222, TPASS-226: the recovery routes are public and throttled on their own, and the
 // API may answer a TOTP challenge in its own pool only.
 func TestRecovery(t *testing.T) {
 	defer jsii.Close()
 	template := assertions.Template_FromStack(devStack(t), nil)
-	for _, key := range []string{"POST /recovery/start", "POST /recovery/verify", "POST /recovery/mfa", "POST /recovery/complete"} {
+	for _, key := range []string{"POST /recovery/start", "POST /recovery/verify", "POST /recovery/mfa", "POST /recovery/complete", "POST /recovery/request-wait"} {
 		template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": key, "AuthorizationType": "NONE"})
 		template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Stage"), obj{"RouteSettings": obj{
 			key: obj{"ThrottlingRateLimit": 2, "ThrottlingBurstLimit": 5},
