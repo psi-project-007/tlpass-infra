@@ -12,7 +12,7 @@ import (
 func TestRecovery(t *testing.T) {
 	defer jsii.Close()
 	template := assertions.Template_FromStack(devStack(t), nil)
-	for _, key := range []string{"POST /recovery/start", "POST /recovery/verify", "POST /recovery/mfa", "POST /recovery/complete", "POST /recovery/request-wait"} {
+	for _, key := range []string{"POST /recovery/start", "POST /recovery/verify", "POST /recovery/mfa", "POST /recovery/complete", "POST /recovery/request-wait", "POST /recovery/start-over"} {
 		template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": key, "AuthorizationType": "NONE"})
 		template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Stage"), obj{"RouteSettings": obj{
 			key: obj{"ThrottlingRateLimit": 2, "ThrottlingBurstLimit": 5},
