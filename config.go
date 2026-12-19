@@ -28,6 +28,9 @@ type EnvConfig struct {
 	MailFrom      string `json:"mailFrom"`
 	// TestInbox turns on GET /test-inbox for .test addresses, for the e2e tests. Dev only.
 	TestInbox bool `json:"testInbox"`
+	// ResetWait shortens the 72-hour wait of a timed reset (TLP-008), for example "2m". It is
+	// used only with the test inbox (dev); production always waits 72 hours.
+	ResetWait string `json:"resetWait,omitempty"`
 }
 
 func loadEnvConfig(scope constructs.Construct, env string) EnvConfig {

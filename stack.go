@@ -37,6 +37,7 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	scheduleCleanup(stack, fns.cleanup, pool)
 	allowPasswordChange(fns.api, pool, cfg)
 	site := newWeb(stack, name, cfg)
+	allowMFAReset(stack, name, fns.api, pool, cfg, site.url)
 	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, client, fns.api)
 	if env == "dev" {
 		// Prod will deploy from a release tag with its own role (DEC-026).
