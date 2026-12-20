@@ -50,6 +50,8 @@ var protectedRoutes = []route{
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/items/{id}/trash"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/items/{id}/restore"},
 	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/items/trash"},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/unlock/failed"},    // wrong-unlock count (TPASS-174)
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/unlock/succeeded"}, // resets it (TPASS-174)
 }
 
 // corsOrigins are the portal's own URL plus the extra ones in cdk.json, such as the local dev server.
