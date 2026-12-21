@@ -88,7 +88,14 @@ func TestUserPool(t *testing.T) {
 		"AccountRecoverySetting": obj{"RecoveryMechanisms": []obj{{"Name": "admin_only", "Priority": 1}}},
 		"LambdaConfig":           assertions.Match_ObjectLike(&obj{"PreSignUp": assertions.Match_AnyValue()}),
 	})
+	// The original public client stays unchanged (no replacement) while the signin client
+	// with its secret is added beside it (DEC-037).
+	template.ResourceCountIs(jsii.String("AWS::Cognito::UserPoolClient"), jsii.Number(2))
 	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
+		"ClientName": "tlpass-dev-web", "GenerateSecret": false,
+	})
+	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
+		"ClientName":            "tlpass-dev-signin",
 		"GenerateSecret":        true,
 		"EnableTokenRevocation": true,
 		// TPASS-162: a sign-in lasts 7 days, then a full login with MFA (TLP-013).
@@ -337,10 +344,19 @@ func TestSigninProxy(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
 		"FunctionName": "tlpass-dev-api",
 		"Environment": obj{"Variables": obj{
-			"USER_POOL_CLIENT_ID":     obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolWebClient"))},
+			"USER_POOL_CLIENT_ID":     obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolSigninClient"))},
 			"USER_POOL_CLIENT_SECRET": assertions.Match_AnyValue(),
 		}},
 	})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
 		obj{"Environment": obj{"Variables": obj{"USER_POOL_CLIENT_SECRET": assertions.Match_AnyValue()}}}, jsii.Number(1))
+	// Both portals can be deployed: each reads its own client id from the outputs.
+	template.HasOutput(jsii.String("UserPoolClientId"), obj{"Value": obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolWebClient"))}})
+	template.HasOutput(jsii.String("SigninClientId"), obj{"Value": obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolSigninClient"))}})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Authorizer"), obj{"JwtConfiguration": obj{
+		"Audience": assertions.Match_ArrayWith(&[]interface{}{
+			obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolWebClient"))},
+			obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolSigninClient"))},
+		}),
+	}})
 }

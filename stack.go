@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/aws/aws-cdk-go/awscdk/v2"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awscognito"
 	"github.com/aws/constructs-go/constructs/v10"
 	"github.com/aws/jsii-runtime-go"
 )
@@ -33,14 +34,14 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 
 	table := newTable(stack, name, cfg, removal)
 	fns := newFunctions(stack, name, cfg, table)
-	pool, client := newUserPool(stack, name, fns.triggers, removal)
-	// The sign-in proxy forwards with the app client's secret (DEC-037). CDK reads the secret
-	// at deploy time; it never appears in the template.
-	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_ID"), client.UserPoolClientId(), nil)
-	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_SECRET"), client.UserPoolClientSecret().UnsafeUnwrap(), nil)
+	pool, client, signin := newUserPool(stack, name, fns.triggers, removal)
+	// The sign-in proxy forwards with the signin client's secret (DEC-037). CDK reads the
+	// secret at deploy time; it never appears in the template.
+	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_ID"), signin.UserPoolClientId(), nil)
+	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_SECRET"), signin.UserPoolClientSecret().UnsafeUnwrap(), nil)
 	scheduleCleanup(stack, fns.cleanup, pool)
 	site := newWeb(stack, name, cfg)
-	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, client, fns.api)
+	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, []awscognito.IUserPoolClient{client, signin}, fns.api)
 	if env == "dev" {
 		// Prod will deploy from a release tag with its own role (DEC-026).
 		newWebDeployRole(stack, name, cfg, site, table)
@@ -51,7 +52,10 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	}
 	out("ApiUrl", *api.ApiEndpoint())
 	out("UserPoolId", *pool.UserPoolId())
+	// A portal built before the sign-in proxy reads UserPoolClientId; one built after reads
+	// SigninClientId, so either can be deployed while both clients exist (DEC-037).
 	out("UserPoolClientId", *client.UserPoolClientId())
+	out("SigninClientId", *signin.UserPoolClientId())
 	out("TableName", *table.TableName())
 	out("AppUrl", site.url)
 	out("AppBucket", *site.bucket.BucketName())

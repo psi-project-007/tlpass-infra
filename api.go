@@ -56,7 +56,7 @@ var protectedRoutes = []route{
 
 // corsOrigins are the portal's own URL plus the extra ones in cdk.json, such as the local dev server.
 func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvConfig, pool awscognito.UserPool,
-	client awscognito.UserPoolClient, fn awslambda.Function) awsapigatewayv2.HttpApi {
+	clients []awscognito.IUserPoolClient, fn awslambda.Function) awsapigatewayv2.HttpApi {
 
 	origins := make([]*string, 0, len(corsOrigins))
 	for _, o := range corsOrigins {
@@ -92,7 +92,8 @@ func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvCo
 	integration := awsapigatewayv2integrations.NewHttpLambdaIntegration(jsii.String("ApiIntegration"), fn, nil)
 	authorizer := awsapigatewayv2authorizers.NewHttpUserPoolAuthorizer(jsii.String("CognitoAuthorizer"), pool,
 		&awsapigatewayv2authorizers.HttpUserPoolAuthorizerProps{
-			UserPoolClients: &[]awscognito.IUserPoolClient{client},
+			// Tokens from either app client while both exist (DEC-037).
+			UserPoolClients: &clients,
 		})
 
 	routeSettings := map[string]interface{}{}
