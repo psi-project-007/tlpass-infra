@@ -89,7 +89,7 @@ func TestUserPool(t *testing.T) {
 		"LambdaConfig":           assertions.Match_ObjectLike(&obj{"PreSignUp": assertions.Match_AnyValue()}),
 	})
 	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
-		"GenerateSecret":        false,
+		"GenerateSecret":        true,
 		"EnableTokenRevocation": true,
 		// TPASS-162: a sign-in lasts 7 days, then a full login with MFA (TLP-013).
 		"RefreshTokenValidity": 10080,
@@ -107,7 +107,8 @@ func TestFunctions(t *testing.T) {
 		"Runtime": "provided.al2023", "Architectures": []string{"arm64"},
 		"MemorySize": 128, "ReservedConcurrentExecutions": reservedConcurrency,
 	}, jsii.Number(2))
-	template.ResourceCountIs(jsii.String("AWS::Lambda::Function"), jsii.Number(3))
+	// Plus CDK's custom resource that reads the app client secret at deploy (DEC-037).
+	template.ResourceCountIs(jsii.String("AWS::Lambda::Function"), jsii.Number(4))
 
 	// The triggers role can only put, read and update single items in the table (TPASS-122,
 	// TPASS-139): no query, scan or delete.
@@ -229,6 +230,7 @@ func TestVerifyEmailRoutes(t *testing.T) {
 		"GET /prelogin":             obj{"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10},
 		"POST /verify-email":        obj{"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10},
 		"POST /verify-email/resend": obj{"ThrottlingRateLimit": 2, "ThrottlingBurstLimit": 5},
+		"POST /cognito":             obj{"ThrottlingRateLimit": 10, "ThrottlingBurstLimit": 20},
 	}})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "GET /test-inbox"}, jsii.Number(0))
 	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
@@ -321,4 +323,24 @@ func TestTurnstileSecretAccess(t *testing.T) {
 		"PolicyName":     assertions.Match_StringLikeRegexp(jsii.String("^ApiFunctionServiceRoleDefaultPolicy")),
 		"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{secret})},
 	}, jsii.Number(0))
+}
+
+// DEC-037: the sign-in proxy is a public route, Amplify's Cognito headers pass CORS, and the
+// API function alone gets the app client's id and secret, which the client now has.
+func TestSigninProxy(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "POST /cognito", "AuthorizationType": "NONE"})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Api"), obj{"CorsConfiguration": obj{
+		"AllowHeaders": assertions.Match_ArrayWith(&[]interface{}{"x-amz-target", "x-amz-user-agent", "cache-control"}),
+	}})
+	template.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
+		"FunctionName": "tlpass-dev-api",
+		"Environment": obj{"Variables": obj{
+			"USER_POOL_CLIENT_ID":     obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolWebClient"))},
+			"USER_POOL_CLIENT_SECRET": assertions.Match_AnyValue(),
+		}},
+	})
+	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"Environment": obj{"Variables": obj{"USER_POOL_CLIENT_SECRET": assertions.Match_AnyValue()}}}, jsii.Number(1))
 }

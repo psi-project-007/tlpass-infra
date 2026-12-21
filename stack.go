@@ -34,6 +34,10 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	table := newTable(stack, name, cfg, removal)
 	fns := newFunctions(stack, name, cfg, table)
 	pool, client := newUserPool(stack, name, fns.triggers, removal)
+	// The sign-in proxy forwards with the app client's secret (DEC-037). CDK reads the secret
+	// at deploy time; it never appears in the template.
+	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_ID"), client.UserPoolClientId(), nil)
+	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_SECRET"), client.UserPoolClientSecret().UnsafeUnwrap(), nil)
 	scheduleCleanup(stack, fns.cleanup, pool)
 	site := newWeb(stack, name, cfg)
 	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, client, fns.api)

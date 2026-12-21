@@ -42,7 +42,10 @@ func newUserPool(stack awscdk.Stack, name string, triggers awslambda.Function, r
 			UserSrp:           jsii.Bool(true),
 			AdminUserPassword: jsii.Bool(true),
 		},
-		GenerateSecret:             jsii.Bool(false),
+		// Only the API's sign-in proxy holds the secret (DEC-037): Cognito refuses a sign-in
+		// step without SECRET_HASH, so every password answer passes the proxy, which counts the
+		// wrong ones for the sign-in lockout (TLP-005). Adding a secret replaces the client.
+		GenerateSecret:             jsii.Bool(true),
 		DisableOAuth:               jsii.Bool(true),
 		AccessTokenValidity:        awscdk.Duration_Hours(jsii.Number(1)),
 		IdTokenValidity:            awscdk.Duration_Hours(jsii.Number(1)),
