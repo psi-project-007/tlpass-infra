@@ -144,9 +144,17 @@ func TestHttpAPI(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
 		"RouteKey": "PUT /profile/settings", "AuthorizationType": "JWT",
 	})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
+		"RouteKey": "PUT /profile/recovery-key", "AuthorizationType": "JWT",
+	})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"AuthorizationType": "JWT"},
 		jsii.Number(len(protectedRoutes)))
 	template.HasOutput(jsii.String("ApiUrl"), obj{})
+	for _, key := range []string{"POST /unlock/failed", "POST /unlock/succeeded"} {
+		template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
+			"RouteKey": key, "AuthorizationType": "JWT",
+		})
+	}
 }
 
 func TestWeb(t *testing.T) {
