@@ -42,6 +42,7 @@ var protectedRoutes = []route{
 	{method: awsapigatewayv2.HttpMethod_GET, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/profile/recovery-confirmed"},
+	{method: awsapigatewayv2.HttpMethod_PUT, path: "/profile/recovery-key"}, // replace the recovery key (TPASS-230)
 	{method: awsapigatewayv2.HttpMethod_PUT, path: "/profile/settings"}, // auto-lock settings (TPASS-166)
 	{method: awsapigatewayv2.HttpMethod_GET, path: "/items"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/items"},
@@ -50,6 +51,8 @@ var protectedRoutes = []route{
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/items/{id}/trash"},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/items/{id}/restore"},
 	{method: awsapigatewayv2.HttpMethod_DELETE, path: "/items/trash"},
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/unlock/failed"},    // wrong-unlock count (TPASS-174)
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/unlock/succeeded"}, // resets it (TPASS-174)
 }
 
 // corsOrigins are the portal's own URL plus the extra ones in cdk.json, such as the local dev server.
