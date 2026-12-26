@@ -22,7 +22,8 @@
         "apiDomain": "", "appDomain": "",
         "corsOrigins": ["http://localhost:5173"],
         "brevoKeyParam": "/tlpass/dev/brevo/api-key", "mailFrom": "gomaa@psicode.com",
-        "testInbox": true
+        "testInbox": true,
+        "resetWait": "2m"
       },
       "prod": {
         "account": "195682970475",
