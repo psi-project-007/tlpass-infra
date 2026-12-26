@@ -88,8 +88,16 @@ func TestUserPool(t *testing.T) {
 		"AccountRecoverySetting": obj{"RecoveryMechanisms": []obj{{"Name": "admin_only", "Priority": 1}}},
 		"LambdaConfig":           assertions.Match_ObjectLike(&obj{"PreSignUp": assertions.Match_AnyValue()}),
 	})
+	// The original public client stays unchanged (no replacement) while the signin client
+	// with its secret is added beside it (DEC-037); the third is the server-side client of the
+	// lost MFA device check (TLP-008).
+	template.ResourceCountIs(jsii.String("AWS::Cognito::UserPoolClient"), jsii.Number(3))
 	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
-		"GenerateSecret":        false,
+		"ClientName": "tlpass-dev-web", "GenerateSecret": false,
+	})
+	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
+		"ClientName":            "tlpass-dev-signin",
+		"GenerateSecret":        true,
 		"EnableTokenRevocation": true,
 		// TPASS-162: a sign-in lasts 7 days, then a full login with MFA (TLP-013).
 		"RefreshTokenValidity": 10080,
@@ -107,13 +115,16 @@ func TestFunctions(t *testing.T) {
 		"Runtime": "provided.al2023", "Architectures": []string{"arm64"},
 		"MemorySize": 128, "ReservedConcurrentExecutions": reservedConcurrency,
 	}, jsii.Number(2))
-	template.ResourceCountIs(jsii.String("AWS::Lambda::Function"), jsii.Number(3))
+	// Plus CDK's custom resource that reads the app client secret at deploy (DEC-037).
+	template.ResourceCountIs(jsii.String("AWS::Lambda::Function"), jsii.Number(4))
 
-	// The triggers role can only put items in the table (TPASS-122).
+	// The triggers role can only put, read and update single items in the table (TPASS-122,
+	// TPASS-139): no query, scan or delete.
 	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
 		"PolicyName": assertions.Match_StringLikeRegexp(jsii.String("^TriggersFunctionServiceRoleDefaultPolicy")),
 		"PolicyDocument": obj{"Statement": []interface{}{obj{
-			"Action": "dynamodb:PutItem", "Effect": "Allow", "Resource": assertions.Match_AnyValue(),
+			"Action": []string{"dynamodb:PutItem", "dynamodb:GetItem", "dynamodb:UpdateItem"},
+			"Effect": "Allow", "Resource": assertions.Match_AnyValue(),
 		}}, "Version": "2012-10-17"},
 	})
 }
@@ -235,6 +246,7 @@ func TestVerifyEmailRoutes(t *testing.T) {
 		"GET /prelogin":             obj{"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10},
 		"POST /verify-email":        obj{"ThrottlingRateLimit": 5, "ThrottlingBurstLimit": 10},
 		"POST /verify-email/resend": obj{"ThrottlingRateLimit": 2, "ThrottlingBurstLimit": 5},
+		"POST /cognito":             obj{"ThrottlingRateLimit": 10, "ThrottlingBurstLimit": 20},
 	}})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "GET /test-inbox"}, jsii.Number(0))
 	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
@@ -298,4 +310,62 @@ func TestCleanup(t *testing.T) {
 			obj{"Action": "cognito-idp:AdminDeleteUser", "Effect": "Allow", "Resource": obj{"Fn::GetAtt": assertions.Match_ArrayWith(&[]interface{}{assertions.Match_StringLikeRegexp(jsii.String("^UserPool"))})}},
 		}, "Version": "2012-10-17"},
 	})
+}
+
+// TPASS-140: with a Turnstile secret parameter, only the triggers function gets its name
+// and may read only that parameter. Without it nothing reads SSM.
+func TestTurnstileSecretAccess(t *testing.T) {
+	defer jsii.Close()
+	off := assertions.Template_FromStack(devStack(t), nil)
+	off.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"Environment": obj{"Variables": obj{"TURNSTILE_SECRET_PARAM": assertions.Match_AnyValue()}}}, jsii.Number(0))
+
+	on := assertions.Template_FromStack(devStackWith(t, obj{"turnstileSecretParam": "/tlpass/dev/turnstile/secret"}), nil)
+	on.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
+		"FunctionName": "tlpass-dev-triggers", "Environment": obj{"Variables": obj{"TURNSTILE_SECRET_PARAM": "/tlpass/dev/turnstile/secret"}},
+	})
+	on.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"Environment": obj{"Variables": obj{"TURNSTILE_SECRET_PARAM": assertions.Match_AnyValue()}}}, jsii.Number(1))
+	secret := obj{
+		"Action": "ssm:GetParameter", "Effect": "Allow",
+		"Resource": obj{"Fn::Join": []interface{}{"", []interface{}{"arn:", obj{"Ref": "AWS::Partition"},
+			":ssm:eu-central-1:111111111111:parameter/tlpass/dev/turnstile/secret"}}},
+	}
+	on.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
+		"PolicyName":     assertions.Match_StringLikeRegexp(jsii.String("^TriggersFunctionServiceRoleDefaultPolicy")),
+		"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{secret})},
+	})
+	on.ResourcePropertiesCountIs(jsii.String("AWS::IAM::Policy"), obj{
+		"PolicyName":     assertions.Match_StringLikeRegexp(jsii.String("^ApiFunctionServiceRoleDefaultPolicy")),
+		"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{secret})},
+	}, jsii.Number(0))
+}
+
+// DEC-037: the sign-in proxy is a public route, Amplify's Cognito headers pass CORS, and the
+// API function alone gets the app client's id and secret, which the client now has.
+func TestSigninProxy(t *testing.T) {
+	defer jsii.Close()
+	template := assertions.Template_FromStack(devStack(t), nil)
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{"RouteKey": "POST /cognito", "AuthorizationType": "NONE"})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Api"), obj{"CorsConfiguration": obj{
+		"AllowHeaders": assertions.Match_ArrayWith(&[]interface{}{"x-amz-target", "x-amz-user-agent", "cache-control"}),
+	}})
+	template.HasResourceProperties(jsii.String("AWS::Lambda::Function"), obj{
+		"FunctionName": "tlpass-dev-api",
+		"Environment": obj{"Variables": obj{
+			"USER_POOL_CLIENT_ID":     obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolSigninClient"))},
+			"USER_POOL_CLIENT_SECRET": assertions.Match_AnyValue(),
+		}},
+	})
+	template.ResourcePropertiesCountIs(jsii.String("AWS::Lambda::Function"),
+		obj{"Environment": obj{"Variables": obj{"USER_POOL_CLIENT_SECRET": assertions.Match_AnyValue()}}}, jsii.Number(1))
+	// Both portals can be deployed: each reads its own client id from the outputs.
+	template.HasOutput(jsii.String("UserPoolClientId"), obj{"Value": obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolWebClient"))}})
+	template.HasOutput(jsii.String("SigninClientId"), obj{"Value": obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolSigninClient"))}})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Authorizer"), obj{"JwtConfiguration": obj{
+		"Audience": assertions.Match_ArrayWith(&[]interface{}{
+			obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolWebClient"))},
+			obj{"Ref": assertions.Match_StringLikeRegexp(jsii.String("^UserPoolSigninClient"))},
+		}),
+	}})
 }

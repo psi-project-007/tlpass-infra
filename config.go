@@ -26,6 +26,10 @@ type EnvConfig struct {
 	// reserved .test addresses get codes (through the test inbox).
 	BrevoKeyParam string `json:"brevoKeyParam"`
 	MailFrom      string `json:"mailFrom"`
+	// TurnstileSecretParam names the SSM SecureString holding the Cloudflare Turnstile secret
+	// key that the pre-authentication trigger checks tokens with (TLP-005). Empty: no
+	// sign-in that needs a human check can pass.
+	TurnstileSecretParam string `json:"turnstileSecretParam"`
 	// TestInbox turns on GET /test-inbox for .test addresses, for the e2e tests. Dev only.
 	TestInbox bool `json:"testInbox"`
 	// ResetWait shortens the 72-hour wait of a timed reset (TLP-008), for example "2m". It is

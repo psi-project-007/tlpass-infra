@@ -75,21 +75,29 @@ func newFunctions(stack awscdk.Stack, name string, cfg EnvConfig, table awsdynam
 	api := newFunction(stack, "ApiFunction", name+"-api", "api", apiEnv, reservedConcurrency)
 	table.GrantReadWriteData(api)
 
-	// The pre-signup trigger only puts the sign-up records and the first code (TPASS-122, TPASS-126).
-	triggers := newFunction(stack, "TriggersFunction", name+"-triggers", "triggers", mailEnv, reservedConcurrency)
-	table.Grant(triggers, jsii.String("dynamodb:PutItem"))
+	triggerEnv := map[string]*string{}
+	for k, v := range mailEnv {
+		triggerEnv[k] = v
+	}
+	if cfg.TurnstileSecretParam != "" {
+		triggerEnv["TURNSTILE_SECRET_PARAM"] = jsii.String(cfg.TurnstileSecretParam)
+	}
+	// The pre-signup trigger only puts the sign-up records and the first code (TPASS-122,
+	// TPASS-126). The authentication triggers read and update the sign-in lockout on the
+	// profile record and put the lock notice in the test inbox (TPASS-139).
+	triggers := newFunction(stack, "TriggersFunction", name+"-triggers", "triggers", triggerEnv, reservedConcurrency)
+	table.Grant(triggers, jsii.String("dynamodb:PutItem"), jsii.String("dynamodb:GetItem"), jsii.String("dynamodb:UpdateItem"))
 
 	// Both send codes, so both read the Brevo key, and only that parameter (TPASS-125).
 	if _, ok := mailEnv["BREVO_KEY_PARAM"]; ok {
-		read := awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
-			Actions: jsii.Strings("ssm:GetParameter"),
-			Resources: jsii.Strings(*awscdk.Stack_Of(stack).FormatArn(&awscdk.ArnComponents{
-				Service: jsii.String("ssm"), Resource: jsii.String("parameter"),
-				ResourceName: jsii.String(strings.TrimPrefix(cfg.BrevoKeyParam, "/")),
-			})),
-		})
+		read := readParam(stack, cfg.BrevoKeyParam)
 		api.AddToRolePolicy(read)
 		triggers.AddToRolePolicy(read)
+	}
+
+	// Only the pre-authentication trigger checks Turnstile tokens (TPASS-140).
+	if cfg.TurnstileSecretParam != "" {
+		triggers.AddToRolePolicy(readParam(stack, cfg.TurnstileSecretParam))
 	}
 
 	// The daily cleanup of unverified accounts (TPASS-128) runs the triggers binary as its
@@ -119,4 +127,15 @@ func scheduleCleanup(stack awscdk.Stack, cleanup awslambda.Function, pool awscog
 		Schedule:    awsevents.Schedule_Cron(&awsevents.CronOptions{Hour: jsii.String("3"), Minute: jsii.String("0")}),
 	})
 	rule.AddTarget(awseventstargets.NewLambdaFunction(cleanup, nil))
+}
+
+// readParam allows ssm:GetParameter on one parameter of the stack's account and region.
+func readParam(stack awscdk.Stack, param string) awsiam.PolicyStatement {
+	return awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions: jsii.Strings("ssm:GetParameter"),
+		Resources: jsii.Strings(*awscdk.Stack_Of(stack).FormatArn(&awscdk.ArnComponents{
+			Service: jsii.String("ssm"), Resource: jsii.String("parameter"),
+			ResourceName: jsii.String(strings.TrimPrefix(param, "/")),
+		})),
+	})
 }

@@ -110,7 +110,7 @@ func newWebDeployRole(stack awscdk.Stack, name string, cfg EnvConfig, w web, tab
 		Resources: jsii.Strings(*stack.StackId()),
 	}))
 	// Dev table only (this role exists only in tlpass-dev): read records for the persistence
-	// checks, and update nothing but a code's expiry and send time.
+	// checks, and update nothing but a code's expiry and send time and the sign-in lockout.
 	role.AddToPolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
 		Actions:   jsii.Strings("dynamodb:GetItem"),
 		Resources: jsii.Strings(*table.TableArn()),
@@ -125,7 +125,9 @@ func newWebDeployRole(stack awscdk.Stack, name string, cfg EnvConfig, w web, tab
 	}))
 }
 
-// backdateAttributes are all the attributes the e2e backdating update may name: the key
-// (its condition is attribute_exists(PK)) and the two timestamps it sets. Verification
-// state such as emailVerifiedAt or verifyCodeHash cannot be named, so it cannot be written.
-var backdateAttributes = []string{"PK", "SK", "verifyExpiresAt", "verifySentAt"}
+// backdateAttributes are all the attributes the e2e backdating updates may name: the key
+// (their condition is attribute_exists(PK)), the two code timestamps, and the lockout map,
+// whose lockedUntil the lockout test moves into the past (TPASS-141; IAM can only name
+// top-level attributes). Verification state such as emailVerifiedAt or verifyCodeHash
+// cannot be named, so it cannot be written.
+var backdateAttributes = []string{"PK", "SK", "verifyExpiresAt", "verifySentAt", "lockout"}

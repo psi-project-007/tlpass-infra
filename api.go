@@ -27,6 +27,8 @@ var publicRoutes = []route{
 	// also capped by 5 wrong codes per code, and resends by 1 a minute and 5 a day.
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/verify-email", rate: 5, burst: 10},
 	{method: awsapigatewayv2.HttpMethod_POST, path: "/verify-email/resend", rate: 2, burst: 5},
+	// The sign-in proxy (DEC-037): every Cognito call of the portal, token refreshes included.
+	{method: awsapigatewayv2.HttpMethod_POST, path: "/cognito", rate: 10, burst: 20},
 }
 
 // testInboxRoute lets the e2e tests read codes sent to reserved .test addresses. Dev only.
@@ -57,7 +59,7 @@ var protectedRoutes = []route{
 
 // corsOrigins are the portal's own URL plus the extra ones in cdk.json, such as the local dev server.
 func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvConfig, pool awscognito.UserPool,
-	client awscognito.UserPoolClient, fn awslambda.Function) awsapigatewayv2.HttpApi {
+	clients []awscognito.IUserPoolClient, fn awslambda.Function) awsapigatewayv2.HttpApi {
 
 	origins := make([]*string, 0, len(corsOrigins))
 	for _, o := range corsOrigins {
@@ -69,7 +71,9 @@ func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvCo
 		CreateDefaultStage: jsii.Bool(false),
 		CorsPreflight: &awsapigatewayv2.CorsPreflightOptions{
 			AllowOrigins: &origins,
-			AllowHeaders: jsii.Strings("authorization", "content-type"),
+			// Amplify's Cognito calls, which the sign-in proxy takes (DEC-037), send the
+			// operation in x-amz-target, plus x-amz-user-agent and cache-control.
+			AllowHeaders: jsii.Strings("authorization", "content-type", "x-amz-target", "x-amz-user-agent", "cache-control"),
 			AllowMethods: &[]awsapigatewayv2.CorsHttpMethod{
 				awsapigatewayv2.CorsHttpMethod_GET, awsapigatewayv2.CorsHttpMethod_POST,
 				awsapigatewayv2.CorsHttpMethod_PUT, awsapigatewayv2.CorsHttpMethod_DELETE,
@@ -91,7 +95,8 @@ func newHttpAPI(stack awscdk.Stack, name string, corsOrigins []string, cfg EnvCo
 	integration := awsapigatewayv2integrations.NewHttpLambdaIntegration(jsii.String("ApiIntegration"), fn, nil)
 	authorizer := awsapigatewayv2authorizers.NewHttpUserPoolAuthorizer(jsii.String("CognitoAuthorizer"), pool,
 		&awsapigatewayv2authorizers.HttpUserPoolAuthorizerProps{
-			UserPoolClients: &[]awscognito.IUserPoolClient{client},
+			// Tokens from either app client while both exist (DEC-037).
+			UserPoolClients: &clients,
 		})
 
 	routeSettings := map[string]interface{}{}
