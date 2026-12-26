@@ -73,7 +73,8 @@ func allowMFAReset(stack awscdk.Stack, name string, api awslambda.Function, pool
 	}
 
 	api.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
-		Actions:   jsii.Strings("cognito-idp:AdminInitiateAuth", "cognito-idp:AdminSetUserMFAPreference", "cognito-idp:AdminGetUser"),
+		// AdminDeleteSoftwareToken removes a lost TOTP device (TPASS-148); AdminSetUserMFAPreference can go once api main no longer calls it.
+		Actions:   jsii.Strings("cognito-idp:AdminInitiateAuth", "cognito-idp:AdminSetUserMFAPreference", "cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteSoftwareToken"),
 		Resources: jsii.Strings(*pool.UserPoolArn()),
 	}))
 	api.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
