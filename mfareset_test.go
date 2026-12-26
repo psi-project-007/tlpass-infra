@@ -43,7 +43,7 @@ func TestMFAReset(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::IAM::Policy"), obj{
 		"PolicyName": assertions.Match_StringLikeRegexp(jsii.String("^ApiFunctionServiceRoleDefaultPolicy")),
 		"PolicyDocument": obj{"Statement": assertions.Match_ArrayWith(&[]interface{}{
-			obj{"Action": []interface{}{"cognito-idp:AdminInitiateAuth", "cognito-idp:AdminSetUserMFAPreference", "cognito-idp:AdminGetUser"},
+			obj{"Action": []interface{}{"cognito-idp:AdminInitiateAuth", "cognito-idp:AdminSetUserMFAPreference", "cognito-idp:AdminGetUser", "cognito-idp:AdminDeleteSoftwareToken"},
 				"Effect": "Allow", "Resource": assertions.Match_AnyValue()},
 			obj{"Action": []interface{}{"scheduler:CreateSchedule", "scheduler:DeleteSchedule"}, "Effect": "Allow",
 				"Resource": obj{"Fn::Join": assertions.Match_ArrayWith(&[]interface{}{assertions.Match_ArrayWith(&[]interface{}{assertions.Match_StringLikeRegexp(jsii.String(`:schedule/tlpass-dev-resets/\*$`))})})}},
