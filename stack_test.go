@@ -89,8 +89,9 @@ func TestUserPool(t *testing.T) {
 		"LambdaConfig":           assertions.Match_ObjectLike(&obj{"PreSignUp": assertions.Match_AnyValue()}),
 	})
 	// The original public client stays unchanged (no replacement) while the signin client
-	// with its secret is added beside it (DEC-037).
-	template.ResourceCountIs(jsii.String("AWS::Cognito::UserPoolClient"), jsii.Number(2))
+	// with its secret is added beside it (DEC-037); the third is the server-side client of the
+	// lost MFA device check (TLP-008).
+	template.ResourceCountIs(jsii.String("AWS::Cognito::UserPoolClient"), jsii.Number(3))
 	template.HasResourceProperties(jsii.String("AWS::Cognito::UserPoolClient"), obj{
 		"ClientName": "tlpass-dev-web", "GenerateSecret": false,
 	})
@@ -154,9 +155,17 @@ func TestHttpAPI(t *testing.T) {
 	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
 		"RouteKey": "PUT /profile/settings", "AuthorizationType": "JWT",
 	})
+	template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
+		"RouteKey": "PUT /profile/recovery-key", "AuthorizationType": "JWT",
+	})
 	template.ResourcePropertiesCountIs(jsii.String("AWS::ApiGatewayV2::Route"), obj{"AuthorizationType": "JWT"},
 		jsii.Number(len(protectedRoutes)))
 	template.HasOutput(jsii.String("ApiUrl"), obj{})
+	for _, key := range []string{"POST /unlock/failed", "POST /unlock/succeeded"} {
+		template.HasResourceProperties(jsii.String("AWS::ApiGatewayV2::Route"), obj{
+			"RouteKey": key, "AuthorizationType": "JWT",
+		})
+	}
 }
 
 func TestWeb(t *testing.T) {

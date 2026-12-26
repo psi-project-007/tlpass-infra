@@ -40,7 +40,9 @@ func NewTlpassStack(scope constructs.Construct, env string) awscdk.Stack {
 	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_ID"), signin.UserPoolClientId(), nil)
 	fns.api.AddEnvironment(jsii.String("USER_POOL_CLIENT_SECRET"), signin.UserPoolClientSecret().UnsafeUnwrap(), nil)
 	scheduleCleanup(stack, fns.cleanup, pool)
+	allowPasswordChange(fns.api, pool, cfg)
 	site := newWeb(stack, name, cfg)
+	allowMFAReset(stack, name, fns.api, pool, cfg, site.url)
 	api := newHttpAPI(stack, name, append([]string{site.url}, cfg.CorsOrigins...), cfg, pool, []awscognito.IUserPoolClient{client, signin}, fns.api)
 	if env == "dev" {
 		// Prod will deploy from a release tag with its own role (DEC-026).
